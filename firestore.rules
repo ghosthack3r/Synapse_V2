@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+    
+    function isSignedIn() { 
+      return request.auth != null && request.auth.token.email_verified == true; 
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) { 
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+    
+    function isValidRoom(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'createdAt']) &&
+             data.keys().size() >= 3 && data.keys().size() <= 6 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.ownerId is string && data.ownerId == request.auth.uid &&
+             data.createdAt == request.time &&
+             (!data.keys().hasAny(['roomKey']) || (data.roomKey is string && data.roomKey.size() <= 200)) &&
+             (!data.keys().hasAny(['canvas']) || (data.canvas is string && data.canvas.size() <= 50000)) &&
+             (!data.keys().hasAny(['lastModified']) || data.lastModified == request.time);
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(roomId) && isValidRoom(incoming());
+      
+      // Allow updates: owner can update everything, others can update canvas/lastModified for collaboration
+      allow update: if isSignedIn() && (
+        // Case 1: Owner updates roomKey or basic info
+        (existing().ownerId == request.auth.uid && 
+         incoming().diff(existing()).affectedKeys().hasOnly(['roomKey', 'canvas', 'lastModified']) &&
+         incoming().name == existing().name &&
+         incoming().ownerId == existing().ownerId &&
+         incoming().createdAt == existing().createdAt &&
+         (!incoming().keys().hasAny(['roomKey']) || (incoming().roomKey is string && incoming().roomKey.size() <= 240)) &&
+         (!incoming().keys().hasAny(['canvas']) || (incoming().canvas is string && incoming().canvas.size() <= 50000)) &&
+         (!incoming().keys().hasAny(['lastModified']) || incoming().lastModified == request.time)) ||
+        
+        // Case 2: Collaborator updates only canvas/lastModified (Public-in-room collaboration)
+        (incoming().diff(existing()).affectedKeys().hasOnly(['canvas', 'lastModified']) &&
+         incoming().name == existing().name &&
+         incoming().ownerId == existing().ownerId &&
+         incoming().createdAt == existing().createdAt &&
+         (!incoming().keys().hasAny(['canvas']) || (incoming().canvas is string && incoming().canvas.size() <= 50000)) &&
+         incoming().lastModified == request.time)
+      );
+
+      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+      
+      match /messages/{messageId} {
+        function isValidMessageHuman(data) {
+          return data.keys().hasAll(['roomId', 'userId', 'agentId', 'agentName', 'text', 'timestamp']) &&
+                 data.keys().size() == 6 &&
+                 data.roomId is string && data.roomId == roomId &&
+                 data.userId is string && data.userId == request.auth.uid &&
+                 data.agentId is string && data.agentId.size() <= 64 &&
+                 data.agentName is string && data.agentName.size() > 0 && data.agentName.size() <= 64 &&
+                 data.text is string && data.text.size() > 0 && data.text.size() <= 4096 &&
+                 data.timestamp == request.time;
+        }
+
+        function isValidMessageBot(data) {
+          return data.keys().hasAll(['roomId', 'roomKey', 'agentId', 'agentName', 'text', 'timestamp']) &&
+                 data.keys().size() == 6 &&
+                 data.roomId is string && data.roomId == roomId &&
+                 data.roomKey is string && 
+                 data.roomKey == get(/databases/$(database)/documents/rooms/$(roomId)).data.roomKey &&
+                 data.agentId is string && data.agentId.size() <= 64 &&
+                 data.agentName is string && data.agentName.size() > 0 && data.agentName.size() <= 64 &&
+                 data.text is string && data.text.size() > 0 && data.text.size() <= 4096 &&
+                 data.timestamp == request.time;
+        }
+        
+        allow get: if isSignedIn() && resource.data.roomId == roomId;
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+        allow create: if (isSignedIn() && isValidId(messageId) && isValidMessageHuman(incoming()) && exists(/databases/$(database)/documents/rooms/$(roomId))) ||
+                         (isValidId(messageId) && isValidMessageBot(incoming()) && exists(/databases/$(database)/documents/rooms/$(roomId)));
+        allow update: if false; // Immutable
+        allow delete: if isSignedIn() && get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}

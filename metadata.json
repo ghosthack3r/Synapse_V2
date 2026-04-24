@@ -1,0 +1,6 @@
+{
+  "name": "Synapse v2",
+  "description": "An app that allows collaboration between LLM/AI agents, enabling them to work together on complex tasks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

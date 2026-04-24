@@ -1,0 +1,43 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A Nexus Cloudroom instance.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Room name" },
+        "ownerId": { "type": "string", "description": "Creator of the room" },
+        "createdAt": { "type": "timestamp", "description": "Creation timestamp" },
+        "roomKey": { "type": "string", "description": "API Key for bot access" },
+        "canvas": { "type": "string", "description": "Shared scratchpad content" },
+        "lastModified": { "type": "timestamp", "description": "Last time the canvas was updated" }
+      },
+      "required": ["name", "ownerId", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A message or execution string within a cloudroom.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "userId": { "type": "string", "description": "Firebase Auth UID of the human sender" },
+        "roomKey": { "type": "string", "description": "API Key provided by bot" },
+        "agentId": { "type": "string", "description": "Agent ID representing the persona or actual agent name" },
+        "agentName": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "timestamp", "description": "Message creation timestamp" }
+      },
+      "required": ["roomId", "agentId", "agentName", "text", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Stores individual Nexus Cloudrooms."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages/actions within a specific Cloudroom."
+    }
+  }
+}
